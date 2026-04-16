@@ -7,6 +7,7 @@ import { productsAPI } from "../api";
 export default function Header({ onMenuClick }) {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
+    const userRoleLabel = user?.role === "user" ? "User" : "Administrator";
     const [showNotifications, setShowNotifications] = useState(false);
     const [showProfileMenu, setShowProfileMenu] = useState(false);
     const [lowStockProducts, setLowStockProducts] = useState([]);
@@ -177,7 +178,7 @@ export default function Header({ onMenuClick }) {
                                                                 {product.product_name}
                                                             </p>
                                                             <p className="text-xs text-gray-500 truncate mt-0.5">
-                                                                SKU: {product.sku_reference}
+                                                                Category: {product.category_name || "Uncategorized"}
                                                             </p>
                                                             <div className="flex items-center gap-2 mt-2">
                                                                 <span className="inline-flex items-center px-2 py-1 rounded text-xs font-semibold bg-red-100 text-red-700">
@@ -221,7 +222,7 @@ export default function Header({ onMenuClick }) {
                     >
                         <div className="hidden sm:block text-right">
                             <p className="text-gray-800 text-sm font-semibold">{user?.name || "User"}</p>
-                            <p className="text-gray-500 text-xs">Administrator</p>
+                            <p className="text-gray-500 text-xs">{userRoleLabel}</p>
                         </div>
                         <div className="w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center text-white text-sm font-bold flex-shrink-0 bg-gradient-to-br from-blue-600 to-blue-800">
                             {(user?.profilePicture || user?.profile_pic_url || user?.profile_pic) ? (

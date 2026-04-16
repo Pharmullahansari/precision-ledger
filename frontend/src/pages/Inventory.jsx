@@ -1,12 +1,15 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { MdEdit, MdDelete, MdAddCircle, MdRefresh, MdSearch } from "react-icons/md";
-import { productsAPI, analyticsAPI } from "../api";
+import { productsAPI, analyticsAPI, categoriesAPI } from "../api";
 import { useCurrency } from "../context/CurrencyContext";
+import { useAuth } from "../context/useAuth";
 
 export default function Inventory() {
   const { formatCurrency } = useCurrency();
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -32,6 +35,8 @@ export default function Inventory() {
       ]);
       setProducts(productsRes.data || []);
       setSummary(summaryRes.data);
+      const categoriesRes = await categoriesAPI.getAll();
+      setCategories(categoriesRes.data || []);
     } catch (err) {
       console.error("Error fetching data:", err);
       setError("Failed to load inventory data");
@@ -56,14 +61,13 @@ export default function Inventory() {
   if (searchQuery) {
     filteredProducts = filteredProducts.filter(
       (p) =>
-        p.product_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.sku_reference.toLowerCase().includes(searchQuery.toLowerCase())
+        p.product_name.toLowerCase().includes(searchQuery.toLowerCase())
     );
   }
 
   if (filterCategory !== "all") {
     filteredProducts = filteredProducts.filter(
-      (p) => p.category_id === filterCategory
+      (p) => String(p.category_id) === filterCategory
     );
   }
 
@@ -86,14 +90,14 @@ export default function Inventory() {
   const getStockStatusColor = (stock) => {
     if (stock === 0) return "bg-red-100 text-red-700";
     if (stock < 10) return "bg-orange-100 text-orange-700";
-    if (stock < 50) return "bg-yellow-100 text-yellow-700";
+    if (stock < 20) return "bg-yellow-100 text-yellow-700";
     return "bg-green-100 text-green-700";
   };
 
   const getStockStatus = (stock) => {
     if (stock === 0) return "Out of Stock";
     if (stock < 10) return "Low";
-    if (stock < 50) return "Medium";
+    if (stock < 20) return "Medium";
     return "Sufficient";
   };
 
@@ -141,12 +145,15 @@ export default function Inventory() {
           <p className="text-gray-800 text-3xl font-bold">{totalProducts}</p>
         </div>
 
-        <div className="bg-white rounded-lg p-5 border border-gray-200 shadow-sm">
-          <p className="text-gray-500 text-xs font-semibold uppercase mb-2">Total Stock Value</p>
-          <p className="text-gray-800 text-3xl font-bold">
-            {formatCurrency(inventoryValue)}
-          </p>
-        </div>
+        {/* Only show Total Stock Value for Admin users */}
+        {user?.role === 'admin' && (
+          <div className="bg-white rounded-lg p-5 border border-gray-200 shadow-sm">
+            <p className="text-gray-500 text-xs font-semibold uppercase mb-2">Total Stock Value</p>
+            <p className="text-gray-800 text-3xl font-bold">
+              {formatCurrency(inventoryValue)}
+            </p>
+          </div>
+        )}
 
         <div className="bg-orange-50 rounded-lg p-5 border border-orange-200">
           <p className="text-orange-700 text-xs font-semibold uppercase mb-2">Low Stock</p>
@@ -166,7 +173,7 @@ export default function Inventory() {
             <MdSearch className="text-gray-400" />
             <input
               type="text"
-              placeholder="Search by name or SKU..."
+              placeholder="Search by product name..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -209,9 +216,11 @@ export default function Inventory() {
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="all">All Categories</option>
-            <option value="structural">Structural Components</option>
-            <option value="finishing">Finishing Materials</option>
-            <option value="hardware">Hardware</option>
+            {categories.map((category) => (
+              <option key={category.id} value={String(category.id)}>
+                {category.name}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -226,9 +235,6 @@ export default function Inventory() {
                   Product Name
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
-                  SKU
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
                   Category
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
@@ -236,6 +242,9 @@ export default function Inventory() {
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
                   Stock Level
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
+                  Total
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">
                   Status
@@ -257,9 +266,6 @@ export default function Inventory() {
                         <p className="text-xs text-gray-500">{product.supplier_name || "N/A"}</p>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 font-mono">
-                      {product.sku_reference}
-                    </td>
                     <td className="px-4 py-3 text-sm text-gray-600">
                       {product.category_name || "Uncategorized"}
                     </td>
@@ -268,6 +274,9 @@ export default function Inventory() {
                     </td>
                     <td className="px-4 py-3 text-sm font-medium text-gray-900">
                       {product.current_stock_level}
+                    </td>
+                    <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                      {formatCurrency(toNumber(product.total_value))}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -300,7 +309,7 @@ export default function Inventory() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="px-4 py-8 text-center text-gray-500 text-sm">
+                  <td colSpan="8" className="px-4 py-8 text-center text-gray-500 text-sm">
                     No products found. {products.length === 0 && "Create your first product to get started."}
                   </td>
                 </tr>

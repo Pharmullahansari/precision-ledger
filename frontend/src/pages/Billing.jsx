@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { MdAddCircle, MdDelete, MdReceiptLong, MdSave, MdEdit, MdCheck, MdClose } from "react-icons/md";
-import { productsAPI, suppliersAPI } from "../api";
+import { productsAPI, suppliersAPI, customersAPI, invoicesAPI } from "../api";
+import { useLocation } from 'react-router-dom';
 import { useCurrency } from "../context/CurrencyContext";
+import { useAuth } from "../context/useAuth";
+
 
 const emptyLine = {
     id: crypto.randomUUID(),
@@ -18,9 +21,13 @@ const toNumber = (value, fallback = 0) => {
 
 export default function Billing() {
     const { formatCurrency } = useCurrency();
+    const { user } = useAuth();
+
     const [invoiceNo, setInvoiceNo] = useState(`INV-${Date.now().toString().slice(-6)}`);
     const [billDate, setBillDate] = useState(new Date().toISOString().split("T")[0]);
     const [customerName, setCustomerName] = useState("");
+    const [customerPhone, setCustomerPhone] = useState("");
+    const [customerEmail, setCustomerEmail] = useState("");
     const [supplierId, setSupplierId] = useState("");
     const [notes, setNotes] = useState("");
 
@@ -50,6 +57,56 @@ export default function Billing() {
         }
     }, []);
 
+    const location = useLocation();
+    const [autoGeneratePending, setAutoGeneratePending] = useState(false);
+    useEffect(() => {
+        const state = location?.state;
+        if (state?.customer) {
+            const c = state.customer;
+            setCustomerName(c.full_name || '');
+            setCustomerPhone(c.phone || '');
+            setCustomerEmail(c.email || '');
+            setNotes(c.notes || '');
+            const mappedItems = (c.items || []).length > 0 ? (c.items || []).map(it => ({
+                id: crypto.randomUUID(),
+                productId: it.product_id || '',
+                description: it.item_name || it.item_name || '',
+                quantity: Math.max(1, parseFloat(it.quantity) || 1),
+                unitPrice: parseFloat(it.amount) || 0,
+                discount: parseFloat(it.discount) || 0,
+                gst: parseFloat(it.gst) || 0,
+            })) : [emptyLine];
+            setItems(mappedItems);
+            // scroll to top so user sees populated draft
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (state.autoGenerate) {
+                setAutoGeneratePending(true);
+            }
+
+            // If supplierName passed in navigation state, try to select matching supplier once suppliers are loaded
+            if (state.supplierName) {
+                // If suppliers already loaded, set immediately; otherwise another effect will handle it after fetch
+                const found = suppliers.find(s => s.name && s.name.toLowerCase().trim() === state.supplierName.toLowerCase().trim());
+                if (found) setSupplierId(found.id);
+            }
+        }
+    }, [location, suppliers]);
+
+    useEffect(() => {
+        if (!autoGeneratePending) return;
+        // give React a tick to update items/customerName before generating
+        const t = setTimeout(() => {
+            try {
+                generateInvoice();
+            } catch (e) {
+                console.error('Auto-generate invoice failed', e);
+            } finally {
+                setAutoGeneratePending(false);
+            }
+        }, 100);
+        return () => clearTimeout(t);
+    }, [autoGeneratePending]);
+
     const fetchMasterData = async () => {
         setLoading(true);
         setError("");
@@ -59,7 +116,12 @@ export default function Billing() {
                 suppliersAPI.getAll(),
             ]);
             setProducts(productRes.data || []);
-            setSuppliers(supplierRes.data || []);
+            const rawSup = supplierRes.data || [];
+            // Exclude entries that belong to current user (shop) or have no name
+            const filtered = rawSup.filter(
+                (s) => s && s.name && String(s.name).trim() !== "" && s.user_id !== user?.id && s.name !== (user?.shopname || "")
+            );
+            setSuppliers(filtered);
         } catch (err) {
             console.error("Error loading billing data:", err);
             setError("Failed to load products or suppliers");
@@ -72,7 +134,14 @@ export default function Billing() {
         return items.reduce((sum, row) => {
             const qty = Math.max(1, toNumber(row.quantity, 1));
             const price = Math.max(0, toNumber(row.unitPrice));
-            return sum + qty * price;
+            const discount = Math.max(0, toNumber(row.discount, 0));
+            const gst = Math.max(0, toNumber(row.gst, 0));
+
+            const lineSubtotal = qty * price;
+            const afterDiscount = lineSubtotal - (lineSubtotal * (discount / 100));
+            const withGst = afterDiscount + (afterDiscount * (gst / 100));
+
+            return sum + withGst;
         }, 0);
     }, [items]);
 
@@ -123,10 +192,19 @@ export default function Billing() {
         });
     };
 
+    const parseNameAndPhone = (input) => {
+        if (!input) return { name: '', phone: '' };
+        const m = String(input).trim().match(/^(.*)\s*\((\+?[0-9\-\s]+)\)\s*$/);
+        if (m) return { name: m[1].trim(), phone: m[2].trim() };
+        return { name: input.trim(), phone: '' };
+    };
+
     const clearForm = () => {
         setInvoiceNo(`INV-${Date.now().toString().slice(-6)}`);
         setBillDate(new Date().toISOString().split("T")[0]);
         setCustomerName("");
+        setCustomerPhone("");
+        setCustomerEmail("");
         setSupplierId("");
         setNotes("");
         setItems([
@@ -146,7 +224,10 @@ export default function Billing() {
     const loadDraft = (draft) => {
         setInvoiceNo(draft.invoiceNo);
         setBillDate(draft.billDate);
-        setCustomerName(draft.customerName);
+        // parse customer name which may include phone
+        const parsed = parseNameAndPhone(draft.customerName || '');
+        setCustomerName(parsed.name || '');
+        setCustomerPhone(draft.customerPhone || parsed.phone || '');
         setSupplierId(draft.supplierId || "");
         setNotes(draft.notes || "");
         setItems(draft.items.map(item => ({
@@ -171,7 +252,7 @@ export default function Billing() {
         setError("");
     };
 
-    const generateInvoice = () => {
+    const generateInvoice = async () => {
         if (!customerName.trim()) {
             setError("Customer name is required to generate invoice");
             setSuccess("");
@@ -184,15 +265,17 @@ export default function Billing() {
             return;
         }
 
-        const selectedSupplier = suppliers.find((s) => s.id === supplierId);
-
+        // Use admin/shop name as supplier for invoices
         const invoice = {
             id: crypto.randomUUID(),
             invoiceNo,
             billDate,
-            customerName,
-            supplierId,
-            supplierName: selectedSupplier?.name || "N/A",
+            // include mobile inside customerName for display
+            customerName: `${customerName}${customerPhone ? ' (' + customerPhone + ')' : ''}`,
+            customerPhone,
+            customerEmail,
+            supplierId: "",
+            supplierName: user?.shopname || "Admin",
             notes,
             items,
             taxPercent: toNumber(taxPercent),
@@ -205,7 +288,66 @@ export default function Billing() {
             createdAt: new Date().toISOString(),
         };
 
-        // Save to final invoices
+        // Attempt to decrement stock for each item (sequentially so we can rollback on failure)
+        const updatedStocks = [];
+        try {
+            for (const it of items) {
+                const qty = Math.round(Number(it.quantity) || 0);
+                if (qty <= 0) continue;
+
+                // Determine productId
+                let pid = it.productId || it.product_id || '';
+                if (!pid) {
+                    // Try match by product name/description
+                    const found = products.find(p => p.product_name && p.product_name.toLowerCase().trim() === String(it.description || '').toLowerCase().trim());
+                    pid = found?.id || '';
+                }
+
+                if (!pid) {
+                    throw new Error(`Cannot determine product id for item "${it.description}". Aborting invoice.`);
+                }
+
+                // Call backend to reduce stock
+                await productsAPI.updateStock(pid, {
+                    quantity: qty,
+                    movement_type: 'out',
+                    reason: 'Sale',
+                    reference_number: invoice.invoiceNo,
+                });
+
+                // Notify other UI parts that stock changed so dashboard can refresh
+                try { window.dispatchEvent(new Event('stockChanged')); } catch (e) { console.warn('stockChanged dispatch failed', e); }
+
+                updatedStocks.push({ pid, qty });
+            }
+        } catch (err) {
+            // Rollback any successful updates
+            for (const done of updatedStocks) {
+                try {
+                    await productsAPI.updateStock(done.pid, {
+                        quantity: done.qty,
+                        movement_type: 'in',
+                        reason: 'Rollback - failed invoice generation',
+                        reference_number: invoice.invoiceNo,
+                    });
+                } catch (rollbackErr) {
+                    console.error('Rollback failed for', done.pid, rollbackErr);
+                }
+            }
+
+            console.error('Stock update failed:', err);
+            setError(err.response?.data?.message || err.message || 'Failed to update stock. Invoice not generated.');
+            setSuccess("");
+            return;
+        }
+
+        // Persist invoice to backend (best-effort). Also keep a local copy as fallback.
+        try {
+            await invoicesAPI.create(invoice);
+        } catch (err) {
+            console.error('Failed to save invoice to backend:', err);
+        }
+
         const existingInvoices = JSON.parse(localStorage.getItem("pl_invoices") || "[]");
         const updatedInvoices = [invoice, ...existingInvoices].slice(0, 50);
         localStorage.setItem("pl_invoices", JSON.stringify(updatedInvoices));
@@ -219,6 +361,49 @@ export default function Billing() {
 
         setError("");
         setSuccess(`Invoice ${invoiceNo} generated successfully! ✅`);
+
+        // Attempt to sync customer record with backend so customers list reflects invoice data
+        (async () => {
+            try {
+                const customerData = {
+                    full_name: customerName || (invoice.customerName || '').split('(')[0].trim(),
+                    email: customerEmail || invoice.customerEmail || '',
+                    phone: customerPhone || invoice.customerPhone || '',
+                    items: items.map(it => ({
+                        product_id: it.productId || it.product_id || '',
+                        item_name: it.description || it.item_name || '',
+                        quantity: it.quantity,
+                        amount: it.unitPrice || it.unit_price || 0,
+                        gst: it.gst || 0,
+                        discount: it.discount || 0,
+                    })),
+                    gst: toNumber(taxPercent),
+                    discount: toNumber(discountPercent),
+                };
+
+                // Fetch all customers and try to find existing by phone or exact name
+                const allRes = await customersAPI.getAll();
+                const allCustomers = allRes.data || [];
+                const match = allCustomers.find(c => (c.phone && String(c.phone).trim() !== '' && String(c.phone).trim() === String(customerData.phone).trim()) || (c.full_name && c.full_name.toLowerCase().trim() === (customerData.full_name || '').toLowerCase().trim()));
+
+                if (match) {
+                    // merge items: prepend latest invoice items
+                    const merged = {
+                        ...match,
+                        ...customerData,
+                        items: [...(customerData.items || []), ...(match.items || [])].slice(0, 20),
+                    };
+                    await customersAPI.update(match.id, merged);
+                } else {
+                    await customersAPI.create(customerData);
+                }
+
+                // Notify app that customers changed so other pages can refresh
+                try { window.dispatchEvent(new Event('customersChanged')); } catch (e) { console.warn('Event dispatch failed', e); }
+            } catch (syncErr) {
+                console.error('Failed to sync customer record:', syncErr);
+            }
+        })();
 
         // Show invoice preview modal
         setGeneratedInvoice(invoice);
@@ -297,6 +482,8 @@ export default function Billing() {
             <div class="info-block">
                 <div class="info-label">Bill To</div>
                 <div class="info-value" style="font-size: 16px; font-weight: 600;">${generatedInvoice.customerName}</div>
+                ${generatedInvoice.customerPhone ? `<div class="info-value">Phone: ${generatedInvoice.customerPhone}</div>` : ''}
+                ${generatedInvoice.customerEmail ? `<div class="info-value">Email: ${generatedInvoice.customerEmail}</div>` : ''}
             </div>
             <div class="info-block">
                 <div class="info-label">Supplier</div>
@@ -381,15 +568,16 @@ export default function Billing() {
             return;
         }
 
-        const selectedSupplier = suppliers.find((s) => s.id === supplierId);
-
         const draft = {
             id: crypto.randomUUID(),
             invoiceNo,
             billDate,
-            customerName,
-            supplierId,
-            supplierName: selectedSupplier?.name || "N/A",
+            // store customerName with phone for convenience, but keep phone separately
+            customerName: `${customerName}${customerPhone ? ' (' + customerPhone + ')' : ''}`,
+            customerPhone,
+            customerEmail,
+            supplierId: "",
+            supplierName: user?.shopname || "Admin",
             notes,
             items,
             taxPercent: toNumber(taxPercent),
@@ -470,29 +658,34 @@ export default function Billing() {
                         </div>
                         <div>
                             <label className="block text-xs font-semibold text-gray-600 mb-1">Supplier</label>
-                            <select
-                                value={supplierId}
-                                onChange={(e) => setSupplierId(e.target.value)}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                            >
-                                <option value="">Select supplier</option>
-                                {suppliers.map((supplier) => (
-                                    <option key={supplier.id} value={supplier.id}>
-                                        {supplier.name}
-                                    </option>
-                                ))}
-                            </select>
+                            <input
+                                readOnly
+                                value={user?.shopname || 'Admin'}
+                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-gray-100"
+                            />
                         </div>
                     </div>
 
-                    <div>
-                        <label className="block text-xs font-semibold text-gray-600 mb-1">Customer Name</label>
-                        <input
-                            value={customerName}
-                            onChange={(e) => setCustomerName(e.target.value)}
-                            placeholder="Enter customer or client name"
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                        />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">Customer Name</label>
+                            <input
+                                value={customerName}
+                                onChange={(e) => setCustomerName(e.target.value)}
+                                placeholder="e.g. Acme Corp"
+                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">Customer Mobile</label>
+                            <input
+                                value={customerPhone}
+                                onChange={(e) => setCustomerPhone(e.target.value)}
+                                placeholder="e.g. 9123456789"
+                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                        </div>
                     </div>
 
                     <div className="space-y-3">
@@ -517,7 +710,7 @@ export default function Billing() {
                                         <option value="">Select product</option>
                                         {products.map((product) => (
                                             <option key={product.id} value={product.id}>
-                                                {product.product_name}
+                                                {product.product_name}{product.current_stock_level !== undefined ? ` (Stock: ${product.current_stock_level})` : ''}
                                             </option>
                                         ))}
                                     </select>
@@ -586,7 +779,7 @@ export default function Billing() {
                             <span className="font-medium text-gray-800">{formatCurrency(subtotal)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                            <label className="text-gray-600">Tax %</label>
+                            <label className="text-gray-600">GST %</label>
                             <input
                                 type="number"
                                 min="0"
@@ -596,7 +789,7 @@ export default function Billing() {
                             />
                         </div>
                         <div className="flex items-center justify-between text-gray-600">
-                            <span>Tax Amount</span>
+                            <span>GST Amount</span>
                             <span className="font-medium text-gray-800">{formatCurrency(taxAmount)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-3">
@@ -736,6 +929,8 @@ export default function Billing() {
                                     <div>
                                         <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Bill To</p>
                                         <p className="text-base font-semibold text-gray-800">{generatedInvoice.customerName}</p>
+                                        {generatedInvoice.customerPhone && <p className="text-sm text-gray-700">Phone: {generatedInvoice.customerPhone}</p>}
+                                        {generatedInvoice.customerEmail && <p className="text-sm text-gray-700">Email: {generatedInvoice.customerEmail}</p>}
                                     </div>
                                     <div>
                                         <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Supplier</p>
@@ -777,7 +972,7 @@ export default function Billing() {
                                             <span className="font-medium text-gray-800">{formatCurrency(generatedInvoice.subtotal)}</span>
                                         </div>
                                         <div className="flex justify-between py-2 text-sm">
-                                            <span className="text-gray-600">Tax ({generatedInvoice.taxPercent}%):</span>
+                                            <span className="text-gray-600">GST ({generatedInvoice.taxPercent}%):</span>
                                             <span className="font-medium text-gray-800">{formatCurrency(generatedInvoice.taxAmount)}</span>
                                         </div>
                                         <div className="flex justify-between py-2 text-sm">

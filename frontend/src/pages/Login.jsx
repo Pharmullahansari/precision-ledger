@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { RiGovernmentFill } from "react-icons/ri";
 import { useAuth } from "../context/useAuth";
@@ -7,7 +7,11 @@ const API = "http://localhost:3000";
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
+
+  useEffect(() => {
+    logout();
+  }, []);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -58,8 +62,8 @@ export default function Login() {
       login(data.token, data.user);
       setLoading(false);
       setSuccess(true);
-      // ✅ Redirect to dashboard after success flash
-      setTimeout(() => navigate("/dashboard"), 1500);
+      const redirectPath = data?.user?.role === "user" ? "/inventory" : "/dashboard";
+      setTimeout(() => navigate(redirectPath), 1500);
     } catch {
       setServerError("Cannot connect to server. Is your backend running on port 3000?");
       setLoading(false);
@@ -76,7 +80,10 @@ export default function Login() {
     <div className="min-h-screen bg-gray-300 flex flex-col items-center justify-center p-6">
 
       {/* Card */}
-      <div className="w-full max-w-[1000px] rounded-2xl overflow-hidden shadow-2xl flex min-h-[600px]">
+      <div
+        className="w-full rounded-2xl overflow-hidden shadow-2xl flex"
+        style={{ maxWidth: "1000px", minHeight: "600px" }}
+      >
 
         {/* ── LEFT – Blue Panel ── */}
         <div className="relative hidden bg-blue-800 md:flex flex-col justify-between w-[58%] overflow-hidden p-10">
@@ -149,6 +156,7 @@ export default function Login() {
                 value={email}
                 onChange={(e) => { setEmail(e.target.value); setErrors((p) => ({ ...p, email: "" })); setServerError(""); }}
                 placeholder="administrator@precision.com"
+                autoComplete="username"
                 className={inputCls("email")}
                 onKeyDown={(e) => e.key === "Enter" && handleSignIn()}
               />
@@ -173,6 +181,7 @@ export default function Login() {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setErrors((p) => ({ ...p, password: "" })); setServerError(""); }}
                 placeholder="••••••••••••"
+                autoComplete="current-password"
                 className={inputCls("password") + " pr-10"}
                 onKeyDown={(e) => e.key === "Enter" && handleSignIn()}
               />

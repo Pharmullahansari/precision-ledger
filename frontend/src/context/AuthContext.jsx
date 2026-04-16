@@ -2,6 +2,14 @@ import { useState, useEffect } from "react";
 import { AuthContext } from "./auth-context";
 
 export function AuthProvider({ children }) {
+    const normalizeUser = (userData) => {
+        if (!userData) return null;
+        return {
+            ...userData,
+            role: userData.role === "user" ? "user" : "admin",
+        };
+    };
+
     const [loading, setLoading] = useState(true);
     const [token, setToken] = useState(() => {
         if (typeof window === "undefined") return null;
@@ -12,7 +20,7 @@ export function AuthProvider({ children }) {
         const savedUser = localStorage.getItem("pl_user");
         if (!savedUser) return null;
         try {
-            return JSON.parse(savedUser);
+            return normalizeUser(JSON.parse(savedUser));
         } catch {
             return null;
         }
@@ -24,10 +32,11 @@ export function AuthProvider({ children }) {
     }, []);
 
     const login = (tokenVal, userData) => {
+        const normalizedUser = normalizeUser(userData);
         localStorage.setItem("pl_token", tokenVal);
-        localStorage.setItem("pl_user", JSON.stringify(userData));
+        localStorage.setItem("pl_user", JSON.stringify(normalizedUser));
         setToken(tokenVal);
-        setUser(userData);
+        setUser(normalizedUser);
     };
 
     const logout = () => {
@@ -39,7 +48,7 @@ export function AuthProvider({ children }) {
 
     const updateProfile = (updates) => {
         setUser((prevUser) => {
-            const merged = { ...(prevUser || {}), ...(updates || {}) };
+            const merged = normalizeUser({ ...(prevUser || {}), ...(updates || {}) });
             localStorage.setItem("pl_user", JSON.stringify(merged));
             return merged;
         });

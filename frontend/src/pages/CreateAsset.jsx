@@ -1,21 +1,28 @@
 import { useState, useEffect } from 'react';
 import { FaCamera, FaInfoCircle } from 'react-icons/fa';
 import { categoriesAPI, suppliersAPI, productsAPI } from '../api';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useCurrency } from '../context/CurrencyContext';
+import { useAuth } from '../context/useAuth';
 
 export default function CreateAsset() {
   const navigate = useNavigate();
+  const { id } = useParams(); // Get product ID from URL
   const { getCurrencySymbol } = useCurrency();
+  const { user } = useAuth();
   const [categories, setCategories] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryDescription, setNewCategoryDescription] = useState('');
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const isEditMode = !!id; // Check if we're in edit mode
 
   const [formData, setFormData] = useState({
     product_name: '',
-    sku_reference: '',
     category_id: '',
     supplier_id: '',
     unit_price: '0.00',
@@ -23,6 +30,8 @@ export default function CreateAsset() {
     description: '',
     productImage: null
   });
+
+  const [existingProduct, setExistingProduct] = useState(null); // Store existing product data
 
   const [dragActive, setDragActive] = useState(false);
 
@@ -43,6 +52,35 @@ export default function CreateAsset() {
     };
     fetchData();
   }, []);
+
+  // Fetch product data if in edit mode
+  useEffect(() => {
+    if (isEditMode) {
+      const fetchProduct = async () => {
+        try {
+          const response = await productsAPI.getById(id);
+          const product = response.data;
+
+          if (product) {
+            setExistingProduct(product); // Store for reference
+            setFormData({
+              product_name: product.product_name || '',
+              category_id: product.category_id || '',
+              supplier_id: product.supplier_id || '',
+              unit_price: product.unit_price || '0.00',
+              initial_stock_level: product.current_stock_level || '0',
+              description: product.description || '',
+              productImage: null // Keep null, show existing image separately
+            });
+          }
+        } catch (err) {
+          console.error('Error fetching product:', err);
+          setError('Failed to load product data');
+        }
+      };
+      fetchProduct();
+    }
+  }, [id, isEditMode]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -94,28 +132,38 @@ export default function CreateAsset() {
     // Create FormData for file upload
     const data = new FormData();
     data.append('product_name', formData.product_name);
-    data.append('sku_reference', formData.sku_reference);
     data.append('category_id', formData.category_id);
     data.append('supplier_id', formData.supplier_id);
     data.append('unit_price', formData.unit_price);
-    data.append('initial_stock_level', formData.initial_stock_level);
+
+    // For edit mode, use current_stock_level, for create use initial_stock_level
+    if (isEditMode) {
+      data.append('current_stock_level', formData.initial_stock_level);
+    } else {
+      data.append('initial_stock_level', formData.initial_stock_level);
+    }
+
     data.append('description', formData.description);
 
     if (formData.productImage) {
       data.append('productImage', formData.productImage);
     }
 
-    productsAPI.create(data)
+    const apiCall = isEditMode
+      ? productsAPI.update(id, data)
+      : productsAPI.create(data);
+
+    apiCall
       .then((response) => {
-        console.log('Product created successfully:', response.data);
-        setSuccess('Product created successfully! ✅');
+        console.log(`Product ${isEditMode ? 'updated' : 'created'} successfully:`, response.data);
+        setSuccess(`Product ${isEditMode ? 'updated' : 'created'} successfully! ✅`);
         setTimeout(() => {
           navigate('/inventory');
         }, 1500);
       })
       .catch((err) => {
-        console.error('Error creating product:', err);
-        setError(err.response?.data?.message || 'Failed to create product ❌');
+        console.error(`Error ${isEditMode ? 'updating' : 'creating'} product:`, err);
+        setError(err.response?.data?.message || `Failed to ${isEditMode ? 'update' : 'create'} product ❌`);
         setLoading(false);
       });
   };
@@ -124,20 +172,82 @@ export default function CreateAsset() {
     navigate('/inventory');
   };
 
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim()) {
+      setError('Category name is required');
+      return;
+    }
+
+    setCreatingCategory(true);
+    setError('');
+
+    try {
+      const response = await categoriesAPI.create({
+        name: newCategoryName.trim(),
+        description: newCategoryDescription.trim() || null,
+      });
+
+      const createdCategory = response.data;
+      setCategories((prev) => [createdCategory, ...prev]);
+      setFormData((prev) => ({
+        ...prev,
+        category_id: String(createdCategory.id),
+      }));
+
+      setShowCategoryModal(false);
+      setNewCategoryName('');
+      setNewCategoryDescription('');
+      setSuccess('Category added successfully ✅');
+    } catch (err) {
+      console.error('Error creating category:', err);
+      setError(err.response?.data?.message || 'Failed to create category ❌');
+    } finally {
+      setCreatingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async () => {
+    const idToDelete = formData.category_id;
+    if (!idToDelete) {
+      setError('Select a category to delete');
+      return;
+    }
+
+    const confirmDel = window.confirm('Delete selected category? This will not remove products but will unassign this category from future selections.');
+    if (!confirmDel) return;
+
+    try {
+      await categoriesAPI.delete(idToDelete);
+      setCategories((prev) => prev.filter((c) => String(c.id) !== String(idToDelete)));
+      setFormData((prev) => ({ ...prev, category_id: '' }));
+      setSuccess('Category deleted successfully ✅');
+    } catch (err) {
+      console.error('Error deleting category:', err);
+      setError(err.response?.data?.message || 'Failed to delete category ❌');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
       <div className="flex items-center text-sm text-gray-600 space-x-2 mb-2">
         <span className="uppercase tracking-wider">Inventory</span>
         <span>&gt;</span>
-        <span className="text-blue-600 uppercase tracking-wider">New Product Entry</span>
+        <span className="text-blue-600 uppercase tracking-wider">
+          {isEditMode ? 'Edit Product' : 'New Product Entry'}
+        </span>
       </div>
 
       {/* Page Header */}
       <div>
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Create New Asset</h1>
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">
+          {isEditMode ? 'Edit Asset' : 'Create New Asset'}
+        </h1>
         <p className="text-gray-600">
-          Input technical specifications and stock parameters for the architectural inventory system.
+          {isEditMode
+            ? 'Update technical specifications and stock parameters for this asset.'
+            : 'Input technical specifications and stock parameters for the architectural inventory system.'
+          }
         </p>
       </div>
 
@@ -154,9 +264,9 @@ export default function CreateAsset() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left Column - Form Fields */}
-          <div className="lg:col-span-2 space-y-6">
+        <div className="max-w-4xl">
+          {/* Form Fields */}
+          <div className="space-y-6">
             {/* Product Name */}
             <div>
               <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
@@ -173,26 +283,35 @@ export default function CreateAsset() {
               />
             </div>
 
-            {/* SKU and Category Row */}
-            <div className="grid grid-cols-2 gap-4">
+            {/* Category Row */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
-                  SKU Reference
-                </label>
-                <input
-                  type="text"
-                  name="sku_reference"
-                  value={formData.sku_reference}
-                  onChange={handleInputChange}
-                  placeholder="GLS-404-TMP"
-                  className="w-full px-4 py-3 bg-gray-100 border-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
-                  Asset Category
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider">
+                    Asset Category
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setShowCategoryModal(true);
+                      }}
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                    >
+                      + Add Category
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteCategory}
+                      disabled={!formData.category_id}
+                      className="text-xs font-semibold text-red-600 hover:text-red-700 disabled:opacity-50"
+                      title="Delete selected category"
+                      >
+                        Delete Category
+                      </button>
+                    </div>
+                </div>
                 <select
                   name="category_id"
                   value={formData.category_id}
@@ -233,10 +352,10 @@ export default function CreateAsset() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
-                  Unit Price (USD)
+                  Unit Price
                 </label>
                 <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">{getCurrencySymbol()}</span>
                   <input
                     type="text"
                     name="unit_price"
@@ -265,62 +384,6 @@ export default function CreateAsset() {
               />
             </div>
           </div>
-
-          {/* Right Column - Product Visual */}
-          <div className="space-y-6">
-            {/* Upload Area */}
-            <div>
-              <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
-                Product Visual
-              </label>
-              <div
-                className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-colors ${dragActive
-                  ? 'border-blue-500 bg-blue-50'
-                  : 'border-gray-300 bg-gray-50'
-                  }`}
-                onDragEnter={handleDrag}
-                onDragLeave={handleDrag}
-                onDragOver={handleDrag}
-                onDrop={handleDrop}
-              >
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileInput}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                />
-                <div className="flex flex-col items-center justify-center space-y-4">
-                  <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center">
-                    <FaCamera className="w-8 h-8 text-blue-600" />
-                  </div>
-                  <div>
-                    <div className="font-medium text-gray-900 mb-1">Upload Product Image</div>
-                    <div className="text-sm text-gray-500">
-                      Drag and drop high-resolution asset
-                    </div>
-                    <div className="text-sm text-gray-500">
-                      imagery (JPG, PNG)
-                    </div>
-                  </div>
-                </div>
-                {formData.productImage && (
-                  <div className="mt-4 text-sm text-gray-600">
-                    Selected: {formData.productImage.name}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Technical Note */}
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-              <div className="text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
-                Technical Note
-              </div>
-              <p className="text-sm text-gray-600 italic">
-                "Ensure SKU follows the ISO-9001 naming convention for architectural tracking."
-              </p>
-            </div>
-          </div>
         </div>
 
         {/* Action Bar */}
@@ -345,11 +408,71 @@ export default function CreateAsset() {
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>
-              <span>{loading ? 'Saving...' : 'Save Product'}</span>
+              <span>{loading ? 'Saving...' : (isEditMode ? 'Update Product' : 'Save Product')}</span>
             </button>
           </div>
         </div>
       </form>
+
+      {showCategoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Add Category</h3>
+            <p className="text-sm text-gray-600 mb-4">Create a new category for this asset.</p>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
+                  Category Name
+                </label>
+                <input
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="e.g. Electrical"
+                  className="w-full px-4 py-3 bg-gray-100 border-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-700 uppercase tracking-wider mb-2">
+                  Description (Optional)
+                </label>
+                <textarea
+                  value={newCategoryDescription}
+                  onChange={(e) => setNewCategoryDescription(e.target.value)}
+                  rows={3}
+                  placeholder="Short category description"
+                  className="w-full px-4 py-3 bg-gray-100 border-0 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCategoryModal(false);
+                  setNewCategoryName('');
+                  setNewCategoryDescription('');
+                }}
+                className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                disabled={creatingCategory}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateCategory}
+                className="px-4 py-2 rounded-lg bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                disabled={creatingCategory}
+              >
+                {creatingCategory ? 'Adding...' : 'Add Category'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

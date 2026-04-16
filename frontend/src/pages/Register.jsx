@@ -1,13 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MdOutlineStar } from "react-icons/md";
 import { FcGoogle } from "react-icons/fc";
-import { RiStackFill } from "react-icons/ri";
+import { useAuth } from "../context/useAuth";
 
 const API = "http://localhost:3000";
 
 export default function Register() {
   const navigate = useNavigate();
+  const { logout } = useAuth();
+
+  useEffect(() => {
+    logout();
+  }, []);
 
   // ✅ Keeping your original field names exactly as-is
   const [form, setForm] = useState({
@@ -68,6 +73,7 @@ export default function Register() {
           // ✅ Map camelCase → what backend accepts (backend handles both)
           fullName: form.fullName,
           shopName: form.shopName,
+          role: "admin", // Always register as admin
           email: form.email,
           password: form.password,
           confirmPassword: form.confirmPassword,
@@ -136,7 +142,7 @@ export default function Register() {
 
         {/* ── RIGHT PANEL ── */}
         <div className="flex-1 flex flex-col justify-center px-8 py-12 lg:px-16 xl:px-20 bg-[#f5f1ea]">
-          <div className="max-w-[480px] w-full mx-auto">
+          <div className="w-full mx-auto" style={{ maxWidth: "480px" }}>
 
             {/* Header */}
             <div className="mb-8">
@@ -144,9 +150,9 @@ export default function Register() {
                 className="text-[#1a2b5f] text-4xl font-bold mb-2"
                 style={{ fontFamily: "'DM Serif Display', serif", letterSpacing: "-0.02em" }}
               >
-                Create Account
+               Register for New shop
               </h2>
-              <p className="text-[#5a6a8a] text-sm">Join the elite standard of financial management.</p>
+              <p className="text-[#5a6a8a] text-sm">Register with full administrative access.</p>
             </div>
 
             {/* ── Server Error Banner ── */}
@@ -173,6 +179,7 @@ export default function Register() {
                   value={form.fullName}
                   onChange={handleChange}
                   placeholder="Alexander Hamilton"
+                  autoComplete="off"
                   className={inputBase("fullName")}
                 />
                 {errors.fullName && <p className="text-red-500 text-[11px] mt-1">{errors.fullName}</p>}
@@ -189,6 +196,7 @@ export default function Register() {
                   value={form.shopName}
                   onChange={handleChange}
                   placeholder="Hamilton & Associates"
+                  autoComplete="off"
                   className={inputBase("shopName")}
                 />
                 {errors.shopName && <p className="text-red-500 text-[11px] mt-1">{errors.shopName}</p>}
@@ -205,6 +213,7 @@ export default function Register() {
                   value={form.email}
                   onChange={handleChange}
                   placeholder="alexander@ledger.com"
+                  autoComplete="off"
                   className={inputBase("email")}
                 />
                 {errors.email && <p className="text-red-500 text-[11px] mt-1">{errors.email}</p>}
@@ -222,6 +231,7 @@ export default function Register() {
                     value={form.password}
                     onChange={handleChange}
                     placeholder="••••••••"
+                    autoComplete="new-password"
                     className={inputBase("password")}
                   />
                   {errors.password && <p className="text-red-500 text-[11px] mt-1">{errors.password}</p>}
@@ -236,6 +246,7 @@ export default function Register() {
                     value={form.confirmPassword}
                     onChange={handleChange}
                     placeholder="••••••••"
+                    autoComplete="new-password"
                     className={inputBase("confirmPassword")}
                   />
                   {errors.confirmPassword && <p className="text-red-500 text-[11px] mt-1">{errors.confirmPassword}</p>}
@@ -317,15 +328,11 @@ export default function Register() {
               </div>
 
               {/* Social Buttons */}
-              <div className="flex gap-3 mt-4">
-                <button className="flex-1 flex items-center justify-center gap-2.5 bg-white border border-[#e2dbd0] text-[#1a2b5f] text-sm font-medium py-3 rounded-xl hover:bg-[#e8e3d9] transition-all">
+              <div className="mt-4">
+                <a href={`${API}/auth/google`} className="w-full flex items-center justify-center gap-2.5 bg-white border border-[#e2dbd0] text-[#1a2b5f] text-sm font-medium py-3 rounded-xl hover:bg-[#e8e3d9] transition-all">
                   <FcGoogle className="size-6" />
                   Google
-                </button>
-                <button className="flex-1 flex items-center justify-center gap-2.5 bg-white border border-[#e2dbd0] text-[#1a2b5f] text-sm font-medium py-3 rounded-xl hover:bg-[#e8e3d9] transition-all">
-                  <RiStackFill className="size-6" />
-                  SSO
-                </button>
+                </a>
               </div>
 
               {/* Login link */}

@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { RxDashboard } from "react-icons/rx";
-import { MdOutlineInventory, MdPeople, MdReceipt, MdSettings, MdSupportAgent, MdGroups } from "react-icons/md";
+import { MdOutlineInventory, MdPeople, MdReceipt, MdSettings, MdSupportAgent, MdGroups, MdManageAccounts } from "react-icons/md";
 import { CiLogout } from "react-icons/ci";
 import { useAuth } from "../context/useAuth";
 
@@ -8,8 +8,10 @@ const navItems = [
   { label: "Dashboard", icon: RxDashboard, route: "/dashboard" },
   { label: "Inventory", icon: MdOutlineInventory, route: "/inventory" },
   { label: "Suppliers", icon: MdPeople, route: "/suppliers" },
-  { label: "Customers", icon: MdGroups, route: "/customers" },
   { label: "Billing", icon: MdReceipt, route: "/billing" },
+  { label: "Invoices", icon: MdReceipt, route: "/invoices" },
+
+  { label: "Users", icon: MdManageAccounts, route: "/users", adminOnly: true },
 ];
 
 const bottomItems = [
@@ -20,7 +22,17 @@ const bottomItems = [
 export default function Sidebar({ isOpen, onClose }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const userRole = user?.role === "user" ? "user" : "admin";
+
+  const visibleNavItems =
+    userRole === "user"
+      ? navItems.filter(({ route }) =>
+        ["/inventory", "/billing", "/suppliers", "/invoices"].includes(route),
+      )
+      : navItems.filter(({ adminOnly, route }) =>
+        !adminOnly || userRole === "admin" || ["/inventory", "/billing"].includes(route)
+      );
 
   const handleNavigate = (route) => {
     navigate(route);
@@ -62,7 +74,7 @@ export default function Sidebar({ isOpen, onClose }) {
 
         {/* Main Navigation */}
         <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto">
-          {navItems.map(({ label, icon, route }) => {
+          {visibleNavItems.map(({ label, icon, route }) => {
             const isActive = location.pathname === route;
             const Icon = icon;
             return (

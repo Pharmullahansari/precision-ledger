@@ -1,7 +1,8 @@
-﻿import { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { MdWarning, MdTrendingUp, MdInventory2 } from "react-icons/md";
 import { analyticsAPI, productsAPI } from "../api";
 import { useCurrency } from "../context/CurrencyContext";
+import { useAuth } from "../context/useAuth";
 import { PieChart } from '@mui/x-charts/PieChart';
 import { useDrawingArea } from '@mui/x-charts/hooks';
 import { styled } from '@mui/material/styles';
@@ -36,16 +37,27 @@ function PieCenterLabel({ children }) {
 
 export default function Dashboard() {
   const { formatCurrency } = useCurrency();
+  const { user } = useAuth();
   const [summary, setSummary] = useState(null);
   const [topSuppliers, setTopSuppliers] = useState([]);
   const [categories, setCategories] = useState([]);
   const [lowStock, setLowStock] = useState([]);
-  const [recentMovements, setRecentMovements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     fetchDashboardData();
+
+    // Listen for stock change events dispatched elsewhere in the app (e.g., Billing updates products)
+    const handler = () => {
+      // small debounce to avoid thrashing
+      setTimeout(() => fetchDashboardData(), 300);
+    };
+    window.addEventListener('stockChanged', handler);
+
+    return () => {
+      window.removeEventListener('stockChanged', handler);
+    };
   }, []);
 
   const fetchDashboardData = async () => {
@@ -57,20 +69,17 @@ export default function Dashboard() {
         suppliersRes,
         categoriesRes,
         lowStockRes,
-        movementsRes,
       ] = await Promise.all([
         analyticsAPI.getInventorySummary(),
         analyticsAPI.getTopSuppliers(),
         analyticsAPI.getCategorySummary(),
         productsAPI.getLowStock(),
-        analyticsAPI.getRecentMovements(),
       ]);
 
       setSummary(summaryRes.data);
       setTopSuppliers(suppliersRes.data || []);
       setCategories(categoriesRes.data || []);
       setLowStock(lowStockRes.data || []);
-      setRecentMovements(movementsRes.data || []);
     } catch (err) {
       console.error("Error fetching dashboard data:", err);
       setError("Failed to load dashboard data");
@@ -113,6 +122,7 @@ export default function Dashboard() {
   };
 
   const totalProducts = toNumber(summary?.total_products);
+  const totalSoldAmount = toNumber(summary?.total_sold_amount);
   const inventoryValue = toNumber(summary?.inventory_value);
   const lowStockCount = toNumber(summary?.low_stock);
   const outOfStockCount = toNumber(summary?.out_of_stock);
@@ -159,36 +169,39 @@ export default function Dashboard() {
         <div className="bg-white rounded-lg p-5 border border-gray-200 shadow-sm hover:shadow-md transition">
           <div className="flex items-start justify-between mb-4">
             <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-              <MdInventory2 className="text-blue-600 text-lg" />
+              <MdTrendingUp className="text-blue-600 text-lg" />
             </div>
             <span className="text-green-600 text-xs font-semibold bg-green-100 px-2 py-1 rounded-full">
-              Active
+              Sales
             </span>
           </div>
           <p className="text-gray-500 text-xs font-semibold uppercase mb-1">
-            Total Products
+            Total Sold Amount
           </p>
           <p className="text-gray-800 text-2xl font-bold">
-            {totalProducts}
+            {formatCurrency(totalSoldAmount)}
           </p>
         </div>
 
-        <div className="bg-white rounded-lg p-5 border border-gray-200 shadow-sm hover:shadow-md transition">
-          <div className="flex items-start justify-between mb-4">
-            <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
-              <MdTrendingUp className="text-green-600 text-lg" />
+        {/* Only show Inventory Value card for Admin users */}
+        {user?.role === 'admin' && (
+          <div className="bg-white rounded-lg p-5 border border-gray-200 shadow-sm hover:shadow-md transition">
+            <div className="flex items-start justify-between mb-4">
+              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
+                <MdTrendingUp className="text-green-600 text-lg" />
+              </div>
+              <span className="text-green-600 text-xs font-semibold bg-green-100 px-2 py-1 rounded-full">
+                +5.2%
+              </span>
             </div>
-            <span className="text-green-600 text-xs font-semibold bg-green-100 px-2 py-1 rounded-full">
-              +5.2%
-            </span>
+            <p className="text-gray-500 text-xs font-semibold uppercase mb-1">
+              Inventory Value
+            </p>
+            <p className="text-gray-800 text-2xl font-bold">
+              {formatCurrency(inventoryValue)}
+            </p>
           </div>
-          <p className="text-gray-500 text-xs font-semibold uppercase mb-1">
-            Inventory Value
-          </p>
-          <p className="text-gray-800 text-2xl font-bold">
-            {formatCurrency(inventoryValue)}
-          </p>
-        </div>
+        )}
 
         <div className="bg-orange-50 rounded-lg p-5 border border-orange-200 shadow-sm hover:shadow-md transition">
           <div className="flex items-start justify-between mb-4">
@@ -255,33 +268,32 @@ export default function Dashboard() {
               </div>
 
               {/* Category Legend with Stats */}
-              <div className="border-t border-gray-200 pt-4">
-                <div className="space-y-2">
-                  {categories.map((category, index) => {
-                    const percentage = totalProducts > 0
-                      ? ((category.product_count / totalProducts) * 100).toFixed(1)
-                      : 0;
-                    return (
-                      <div key={category.name} className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 rounded-full flex-shrink-0"
-                            style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                          />
-                          <span className="text-sm text-gray-700">{category.name}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-gray-800">
-                            {category.product_count}
-                          </span>
-                          <span className="text-xs text-gray-500 min-w-[45px] text-right">
-                            ({percentage}%)
-                          </span>
-                        </div>
+              <div className="border-t border-gray-200 pt-4"><div className="max-h-80 overflow-y-auto space-y-2 pr-2 custom-scrollbar">
+                {categories.map((category, index) => {
+                  const percentage = totalProducts > 0
+                    ? ((category.product_count / totalProducts) * 100).toFixed(1)
+                    : 0;
+                  return (
+                    <div key={category.name} className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="w-3 h-3 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                        />
+                        <span className="text-sm text-gray-700">{category.name}</span>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-gray-800">
+                          {category.product_count}
+                        </span>
+                        <span className="text-xs text-gray-500 min-w-[45px] text-right">
+                          ({percentage}%)
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
               </div>
             </div>
           ) : (
@@ -300,7 +312,7 @@ export default function Dashboard() {
           <h2 className="text-gray-800 font-bold text-lg mb-4">Top Suppliers</h2>
           {topSuppliers.length > 0 ? (
             <div className="space-y-3">
-              {topSuppliers.slice(0, 5).map((supplier, idx) => (
+              {topSuppliers.slice(0, 10).map((supplier, idx) => (
                 <div key={supplier.id} className="flex items-center justify-between pb-3 border-b border-gray-200 last:border-0">
                   <div className="flex items-center gap-3">
                     <span className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-sm font-bold">
@@ -349,12 +361,21 @@ export default function Dashboard() {
                     <p className="font-medium text-gray-900 text-sm">
                       {product.product_name}
                     </p>
-                    <p className="text-xs text-gray-500">{product.sku_reference}</p>
+                    <p className="text-xs text-gray-500">{product.category_name || product.category || product.sku_reference}</p>
                   </div>
                   <span className="text-orange-600 font-bold">
                     {product.current_stock_level}
                   </span>
                 </div>
+
+                {/* Sold Out badge if stock is zero */}
+                {Number(product.current_stock_level) === 0 && (
+                  <div className="mt-2">
+                    <span className="inline-block px-2 py-1 bg-red-100 text-red-700 text-xs font-semibold rounded">
+                      Sold Out
+                    </span>
+                  </div>
+                )}
                 <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-orange-500"
@@ -369,73 +390,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Recent Movements */}
-      <div className="bg-white rounded-lg p-6 border border-gray-200 shadow-sm">
-        <h2 className="text-gray-800 font-bold text-lg mb-4">Recent Stock Movements</h2>
-        {recentMovements.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Product
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Type
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Quantity
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Stock Before
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Stock After
-                  </th>
-                  <th className="px-4 py-3 text-left font-semibold text-gray-700">
-                    Date
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200">
-                {recentMovements.slice(0, 10).map((movement) => (
-                  <tr key={movement.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-3 font-medium text-gray-900">
-                      {movement.product_name}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-block px-2 py-1 rounded text-xs font-medium ${movement.movement_type === "in"
-                          ? "bg-green-100 text-green-700"
-                          : movement.movement_type === "out"
-                            ? "bg-red-100 text-red-700"
-                            : "bg-blue-100 text-blue-700"
-                          }`}
-                      >
-                        {movement.movement_type.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-gray-900">
-                      {movement.quantity}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {movement.previous_stock}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {movement.new_stock}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {new Date(movement.created_at).toLocaleDateString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-gray-500 text-center py-8">No recent movements</p>
-        )}
-      </div>
+
     </div>
   );
 }

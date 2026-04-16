@@ -1,8 +1,8 @@
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/useAuth";
 
-export default function ProtectedRoute({ children }) {
-    const { token, loading } = useAuth();
+export default function ProtectedRoute({ children, allowedRoles }) {
+    const { token, loading, user } = useAuth();
 
     if (loading) {
         return (
@@ -15,5 +15,16 @@ export default function ProtectedRoute({ children }) {
         );
     }
 
-    return token ? children : <Navigate to="/" replace />;
+    if (!token) {
+        return <Navigate to="/" replace />;
+    }
+
+    if (allowedRoles && allowedRoles.length > 0) {
+        const role = user?.role === "user" ? "user" : "admin";
+        if (!allowedRoles.includes(role)) {
+            return <Navigate to={role === "user" ? "/inventory" : "/dashboard"} replace />;
+        }
+    }
+
+    return children;
 }

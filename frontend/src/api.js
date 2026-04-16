@@ -109,6 +109,14 @@ export const productsAPI = {
     }),
 };
 
+// Invoices API
+export const invoicesAPI = {
+  create: (invoiceData) => api.post("/api/invoices", invoiceData),
+  getAll: (params) => api.get("/api/invoices", { params }),
+  getById: (id) => api.get(`/api/invoices/${id}`),
+  delete: (id) => api.delete(`/api/invoices/${id}`),
+};
+
 // ═══════════════════════════════════════════════════════════════
 // STOCK MOVEMENTS API
 // ═══════════════════════════════════════════════════════════════
@@ -125,4 +133,17 @@ export const analyticsAPI = {
   getTopSuppliers: () => api.get("/api/analytics/top-suppliers"),
   getCategorySummary: () => api.get("/api/analytics/category-summary"),
   getRecentMovements: () => api.get("/api/analytics/recent-movements"),
+};
+
+// ═══════════════════════════════════════════════════════════════
+// USERS API (Admin Only)
+// ═══════════════════════════════════════════════════════════════
+export const usersAPI = {
+  getAll: () => api.get("/api/admin/users"),
+  create: (userData) => api.post("/api/admin/users", userData),
+  update: (id, userData) => api.put(`/api/admin/users/${id}`, userData),
+  updateStatus: (id, status) => api.put(`/api/admin/users/${id}/status`, { status }),
+  updatePassword: (id, password) =>
+    api.put(`/api/admin/users/${id}/password`, { password }),
+  delete: (id) => api.delete(`/api/admin/users/${id}`),
 };

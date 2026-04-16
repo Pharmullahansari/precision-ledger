@@ -21,7 +21,7 @@ export default function Support() {
         },
         {
             question: "How do I create an invoice?",
-            answer: "Visit the Billing page, select products from your inventory, add customer details, and the system will generate an invoice with tax and discount calculations.",
+            answer: "Open the customer's detail on the Customers page and click Generate Bill to create an invoice; you can then preview and download it.",
         },
         {
             question: "Is my data secure?",

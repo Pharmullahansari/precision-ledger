@@ -14,7 +14,7 @@ const defaultPrefs = {
 };
 
 export default function Settings() {
-    const { user, updateProfile, token } = useAuth();
+    const { user, updateProfile, token, logout } = useAuth();
     const navigate = useNavigate();
 
     const [profile, setProfile] = useState({
@@ -24,11 +24,10 @@ export default function Settings() {
         profilePicture: user?.profilePicture || user?.profile_pic_url || user?.profile_pic || "",
     });
 
-    const [password, setPassword] = useState({
-        current: "",
-        next: "",
-        confirm: "",
-    });
+    const [password, setPassword] = useState({ current: "", next: "", confirm: "" });
+    const [showCurrent, setShowCurrent] = useState(false);
+    const [showNext, setShowNext] = useState(false);
+    const [showConfirm, setShowConfirm] = useState(false);
 
     const [prefs, setPrefs] = useState(defaultPrefs);
     const [error, setError] = useState("");
@@ -82,9 +81,9 @@ export default function Settings() {
 
             // Update profile with the server URL
             const profilePicUrl = response.data.profilePicture || response.data.profile_pic_url || response.data.profile_pic;
-            
+
             console.log("📸 Profile picture uploaded:", profilePicUrl);
-            
+
             setProfile((prev) => ({ ...prev, profilePicture: profilePicUrl }));
 
             // Update global user context with ALL possible field names for immediate update
@@ -127,7 +126,7 @@ export default function Settings() {
 
             // Clear from local state
             setProfile((prev) => ({ ...prev, profilePicture: "" }));
-            
+
             // Update global user context with ALL field names
             updateProfile({
                 profilePicture: "",
@@ -244,6 +243,14 @@ export default function Settings() {
 
             setPassword({ current: "", next: "", confirm: "" });
             setSuccess(response.data.message || "Password changed successfully ✅");
+
+            // Log out the user and redirect to login so they re-authenticate with new password
+            try {
+                logout();
+            } catch (e) {
+                // ignore logout errors
+            }
+            navigate('/login');
         } catch (err) {
             setError(err.response?.data?.message || "Failed to change password. Please try again.");
         }
@@ -259,13 +266,6 @@ export default function Settings() {
                         Manage your account profile, security and application preferences
                     </p>
                 </div>
-                <button
-                    onClick={() => navigate("/profile")}
-                    className="px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition flex items-center gap-2"
-                >
-                    <MdPerson size={16} />
-                    View Profile
-                </button>
             </div>
 
             {/* Messages */}
@@ -307,8 +307,8 @@ export default function Settings() {
                                 <div className="w-14 h-14 rounded-full overflow-hidden bg-gray-100 border border-gray-200 flex items-center justify-center">
                                     {profile.profilePicture ? (
                                         <img
-                                            src={profile.profilePicture.startsWith('http') ? 
-                                                profile.profilePicture : 
+                                            src={profile.profilePicture.startsWith('http') ?
+                                                profile.profilePicture :
                                                 `http://localhost:3000${profile.profilePicture}`
                                             }
                                             alt="Profile"
@@ -395,40 +395,49 @@ export default function Settings() {
                     </div>
 
                     <div className="p-6 space-y-5">
-                        <div>
+                        <div className="relative">
                             <label className="block text-xs font-semibold text-gray-600 mb-1">Current Password</label>
                             <input
-                                type="password"
+                                type={showCurrent ? "text" : "password"}
                                 value={password.current}
                                 onChange={(e) => setPassword((prev) => ({ ...prev, current: e.target.value }))}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                className="w-full pr-10 px-3 py-2 border border-gray-300 rounded-lg text-sm"
                             />
+                            <button type="button" onClick={() => setShowCurrent(s => !s)} className="absolute right-2 top-9 text-gray-600" aria-label="Toggle current password visibility">
+                                {showCurrent ? <MdVisibilityOff /> : <MdVisibility />}
+                            </button>
                         </div>
 
-                        <div>
+                        <div className="relative">
                             <label className="block text-xs font-semibold text-gray-600 mb-1">New Password</label>
                             <input
-                                type="password"
+                                type={showNext ? "text" : "password"}
                                 value={password.next}
                                 onChange={(e) => setPassword((prev) => ({ ...prev, next: e.target.value }))}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                className="w-full pr-10 px-3 py-2 border border-gray-300 rounded-lg text-sm"
                             />
+                            <button type="button" onClick={() => setShowNext(s => !s)} className="absolute right-2 top-9 text-gray-600" aria-label="Toggle new password visibility">
+                                {showNext ? <MdVisibilityOff /> : <MdVisibility />}
+                            </button>
                         </div>
 
-                        <div>
+                        <div className="relative">
                             <label className="block text-xs font-semibold text-gray-600 mb-1">Confirm New Password</label>
                             <input
-                                type="password"
+                                type={showConfirm ? "text" : "password"}
                                 value={password.confirm}
                                 onChange={(e) => setPassword((prev) => ({ ...prev, confirm: e.target.value }))}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                className="w-full pr-10 px-3 py-2 border border-gray-300 rounded-lg text-sm"
                             />
+                            <button type="button" onClick={() => setShowConfirm(s => !s)} className="absolute right-2 top-9 text-gray-600" aria-label="Toggle confirm password visibility">
+                                {showConfirm ? <MdVisibilityOff /> : <MdVisibility />}
+                            </button>
                         </div>
                     </div>
 
                     <button
                         onClick={changePassword}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-medium hover:bg-black transition"
+                        className="inline-flex items-center gap-2 ml-6 px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-medium hover:bg-black transition"
                     >
                         <MdSave size={18} /> Update Password
                     </button>
